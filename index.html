@@ -886,13 +886,9 @@ window.__bootXmasTree = () => {
   const TREE_R = 4.85;
   const TIERS = 13;
   // 电脑端粒子数翻倍（44 万），移动端保持 22 万
-  // 用「非触屏 + 精细指针（无头环境兜底）」判断电脑端：手机即使开了桌面版网站也不会被误判
-  const XMAS_HAS_TOUCH = (navigator.maxTouchPoints || 0) > 0 || ('ontouchstart' in window);
-  const XMAS_FINE_POINTER = !!(window.matchMedia && window.matchMedia('(pointer: fine)').matches);
-  const XMAS_NO_POINTER = !!(window.matchMedia && window.matchMedia('(pointer: none)').matches);
+  // 按浏览器声明的身份判断：开了「桌面版网站」就按电脑端（44 万）走，普通手机访问按手机端（22 万）
   const IS_DESKTOP_DEVICE = !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
-    && Math.min(window.innerWidth || 0, window.innerHeight || 0) >= 600
-    && (XMAS_FINE_POINTER || (!XMAS_HAS_TOUCH && XMAS_NO_POINTER));
+    && Math.min(window.innerWidth || 0, window.innerHeight || 0) >= 600;
   const NEEDLE_COUNT = IS_DESKTOP_DEVICE ? 440000 : 220000;
   try { document.getElementById('webgl-canvas').setAttribute('data-particles', String(NEEDLE_COUNT)); } catch (e) {}
 
