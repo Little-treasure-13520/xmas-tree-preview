@@ -885,7 +885,11 @@ window.__bootXmasTree = () => {
   const TREE_H = 11.0;
   const TREE_R = 4.85;
   const TIERS = 13;
-  const NEEDLE_COUNT = 220000;
+  // 电脑端粒子数翻倍（44 万），移动端保持 22 万
+  const IS_DESKTOP_DEVICE = !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
+    && Math.min(window.innerWidth || 0, window.innerHeight || 0) >= 600;
+  const NEEDLE_COUNT = IS_DESKTOP_DEVICE ? 440000 : 220000;
+  try { document.getElementById('webgl-canvas').setAttribute('data-particles', String(NEEDLE_COUNT)); } catch (e) {}
 
   const nPos = new Float32Array(NEEDLE_COUNT * 3);
   const nCol = new Float32Array(NEEDLE_COUNT * 3);
