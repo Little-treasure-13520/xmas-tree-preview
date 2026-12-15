@@ -576,6 +576,14 @@
       <label>圆球颜色 <input type="color" id="decor-ball-color" value="#e8d5b0" /></label>
       <label>星星颜色 <input type="color" id="decor-star-color" value="#9adcff" /></label>
     </div>
+    <div class="group-label">树体颜色（针叶）· 主体树干</div>
+    <select id="tree-color-select" class="entry-font-select">
+      <option value="theme">主题默认（冰蓝霜白）</option>
+      <option value="light">浅绿（嫩松针）</option>
+      <option value="green">绿色（松树绿）</option>
+      <option value="dark">深绿（深冷杉）</option>
+    </select>
+    <label class="switch" style="margin-top:8px"><input type="checkbox" id="tgl-show-core" checked /> 显示主体树干（木芯）</label>
     <div class="group-label">尺寸与氛围</div>
     <label class="slider-label">树体大小
       <input type="range" id="tree-scale" min="55" max="160" value="100" />
@@ -878,7 +886,29 @@ window.__bootXmasTree = () => {
     `,
   });
   const pineCoreGroup = new THREE.Group();
-  // 按用户要求：已删除树内部深色木芯（保留空组，其他渲染逻辑不变）
+  for (let tier = 0; tier < 11; tier++) {
+    const f = tier / 11;
+    const tierH = 2.05 * (1.0 - f * 0.38);
+    const topR = Math.max(0.06, 4.85 * Math.pow(Math.max(0.01, 1.0 - (f + 0.14)), 0.89) * 0.62);
+    const botR = 4.85 * Math.pow(Math.max(0.02, 1.0 - f), 0.89) * 0.82;
+    const coneGeo = new THREE.ConeGeometry(botR, tierH, 28, 1, false);
+    // Subtle scalloped pine-bough skirt edge
+    const pos = coneGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const py = pos.getY(i);
+      if (py < 0) {
+        const px = pos.getX(i), pz = pos.getZ(i);
+        const a = Math.atan2(pz, px);
+        const wave = 1.0 + 0.07 * Math.sin(a * 9.0 + tier * 1.4);
+        pos.setX(i, px * wave);
+        pos.setZ(i, pz * wave);
+      }
+    }
+    coneGeo.computeVertexNormals();
+    const cone = new THREE.Mesh(coneGeo, pineCoreMat);
+    cone.position.y = 0.35 + f * 10.6 + tierH * 0.45;
+    pineCoreGroup.add(cone);
+  }
   treeGroup.add(pineCoreGroup);
 
   // ==================== 4. 220,000 LUSH PINE-NEEDLE + BASE WHIRLPOOL DISC PARTICLES ====================
@@ -1009,6 +1039,10 @@ window.__bootXmasTree = () => {
       uSizeMult: { value: 1.0 },
       uTintA: { value: new THREE.Color(1, 1, 1) },
       uTintB: { value: new THREE.Color(1, 1, 1) },
+      uPineA: { value: new THREE.Color(0.02, 0.13, 0.06) },
+      uPineB: { value: new THREE.Color(0.08, 0.32, 0.17) },
+      uPineC: { value: new THREE.Color(0.35, 0.70, 0.42) },
+      uPineMix: { value: 0.0 },
     },
     vertexShader: `
       attribute vec3 aColor;
@@ -1021,6 +1055,10 @@ window.__bootXmasTree = () => {
       uniform float uSizeMult;
       uniform vec3 uTintA;
       uniform vec3 uTintB;
+      uniform vec3 uPineA;
+      uniform vec3 uPineB;
+      uniform vec3 uPineC;
+      uniform float uPineMix;
       varying vec3 vColor;
       varying float vAlpha;
       varying float vSpark;
@@ -1034,6 +1072,11 @@ window.__bootXmasTree = () => {
         float twinkle = 0.65 + 0.35 * sin(uTime * 2.6 + aPhase);
         gl_PointSize = clamp(aSize * uPixelRatio * uSizeMult * (24.5 / dist) * (0.65 + 0.48 * lit + waveBoost * 0.55), 1.4, 26.0);
         vec3 themed = mix(vec3(0.18, 0.32, 0.52) * uTintA, aColor * uTintB, lit);
+        // 真实松针绿：按粒子亮度映射到 深→中→浅 三层绿色
+        float pineLum = dot(aColor, vec3(0.30, 0.55, 0.15));
+        vec3 pineCol = mix(uPineA, uPineB, smoothstep(0.25, 0.60, pineLum));
+        pineCol = mix(pineCol, uPineC, smoothstep(0.62, 0.95, pineLum) * 0.85);
+        themed = mix(themed, pineCol, uPineMix);
         vColor = mix(themed, vec3(1.0, 0.99, 0.96), waveBoost * 0.72);
         vAlpha = mix(0.22, 0.68, lit) * twinkle + waveBoost * 0.36;
         vSpark = step(2.0, aSize) * max(lit, waveBoost);
@@ -1966,6 +2009,7 @@ window.__bootXmasTree = () => {
     entryFont: 'serif',
     entryBtnText: '点击开启圣诞惊喜',
     decorFollowTheme: true, ballColor: '#e8d5b0', starColor: '#9adcff',
+    treeColor: 'theme', showCore: true,
     giftUnlit: new THREE.Color(0x9cc2e4), giftLit: new THREE.Color(0xffffff),
   };
 
@@ -2064,7 +2108,28 @@ window.__bootXmasTree = () => {
       if (!so.isHollow && so.mat.emissive) so.mat.emissive.copy(star);
     }
   }
+  // 真实松针绿预设（独立于主题）：按粒子亮度映射成 深绿 → 绿 → 浅绿 三层
+  const PINE_COLORS = {
+    theme: { name: '主题默认', mix: 0 },
+    light: { name: '浅绿', mix: 1, a: [0.10, 0.36, 0.18], b: [0.35, 0.72, 0.38], c: [0.72, 0.95, 0.70] },
+    green: { name: '绿色', mix: 1, a: [0.04, 0.22, 0.11], b: [0.16, 0.50, 0.28], c: [0.55, 0.88, 0.55] },
+    dark:  { name: '深绿', mix: 1, a: [0.02, 0.13, 0.06], b: [0.08, 0.32, 0.17], c: [0.35, 0.70, 0.42] },
+  };
+  function applyTreeColor() {
+    const p = PINE_COLORS[state.treeColor] || PINE_COLORS.theme;
+    needleMat.uniforms.uPineMix.value = p.mix;
+    if (p.mix) {
+      needleMat.uniforms.uPineA.value.setRGB(p.a[0], p.a[1], p.a[2]);
+      needleMat.uniforms.uPineB.value.setRGB(p.b[0], p.b[1], p.b[2]);
+      needleMat.uniforms.uPineC.value.setRGB(p.c[0], p.c[1], p.c[2]);
+    }
+  }
+  function applyShowCore() {
+    pineCoreGroup.visible = state.showCore;
+  }
   applyTheme();
+  applyTreeColor();
+  applyShowCore();
 
   // ---- 抽屉与顶栏按钮 ----
   const drawer = document.getElementById('settings-drawer');
@@ -2166,6 +2231,19 @@ window.__bootXmasTree = () => {
     state.decorFollowTheme = false;
     document.getElementById('tgl-decor-follow').checked = false;
     applyDecorColors();
+    savePrefs();
+  };
+
+  // ---- 树体颜色（针叶）与主体树干显示 ----
+  document.getElementById('tree-color-select').onchange = e => {
+    if (!PINE_COLORS[e.target.value]) return;
+    state.treeColor = e.target.value;
+    applyTreeColor();
+    savePrefs();
+  };
+  document.getElementById('tgl-show-core').onchange = e => {
+    state.showCore = e.target.checked;
+    applyShowCore();
     savePrefs();
   };
 
@@ -2449,6 +2527,8 @@ window.__bootXmasTree = () => {
         decorFollowTheme: state.decorFollowTheme,
         ballColor: state.ballColor,
         starColor: state.starColor,
+        treeColor: state.treeColor,
+        showCore: state.showCore,
       }));
     } catch (e) {}
   }
@@ -2493,6 +2573,16 @@ window.__bootXmasTree = () => {
     if (typeof p.decorFollowTheme === 'boolean') state.decorFollowTheme = p.decorFollowTheme;
     if (typeof p.ballColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(p.ballColor)) state.ballColor = p.ballColor;
     if (typeof p.starColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(p.starColor)) state.starColor = p.starColor;
+    if (typeof p.treeColor === 'string' && PINE_COLORS[p.treeColor]) state.treeColor = p.treeColor;
+    if (typeof p.showCore === 'boolean') state.showCore = p.showCore;
+    {
+      const tcEl = document.getElementById('tree-color-select');
+      if (tcEl) tcEl.value = state.treeColor;
+      const scEl = document.getElementById('tgl-show-core');
+      if (scEl) scEl.checked = state.showCore;
+      if (typeof applyTreeColor === 'function') applyTreeColor();
+      if (typeof applyShowCore === 'function') applyShowCore();
+    }
     {
       const dfEl = document.getElementById('tgl-decor-follow');
       if (dfEl) dfEl.checked = state.decorFollowTheme;
@@ -2600,6 +2690,21 @@ window.__bootXmasTree = () => {
       document.getElementById('decor-star-color').value = state.starColor;
       applyTheme();
     }
+    // 好友端：还原树体针叶颜色 / 主体树干显示
+    const tcParam = urlParams.get('tc');
+    const scParam = urlParams.get('sc');
+    if (tcParam && PINE_COLORS[tcParam]) {
+      state.treeColor = tcParam;
+      const tcEl = document.getElementById('tree-color-select');
+      if (tcEl) tcEl.value = tcParam;
+      applyTreeColor();
+    }
+    if (scParam !== null) {
+      state.showCore = scParam === '1';
+      const scEl = document.getElementById('tgl-show-core');
+      if (scEl) scEl.checked = state.showCore;
+      applyShowCore();
+    }
     // 好友端：入口按钮文字与入口字体仅管理端可改 → 隐藏编辑控件
     const cfgLabel = document.getElementById('entry-cfg-label');
     if (cfgLabel) cfgLabel.style.display = 'none';
@@ -2638,6 +2743,9 @@ window.__bootXmasTree = () => {
     url.searchParams.set('df', state.decorFollowTheme ? '1' : '0');
     url.searchParams.set('db', state.ballColor);
     url.searchParams.set('ds', state.starColor);
+    // 树体针叶颜色 / 主体树干显示随链接携带
+    url.searchParams.set('tc', state.treeColor);
+    url.searchParams.set('sc', state.showCore ? '1' : '0');
     // 礼物盒配置数组（底色 / 文字 / 图片 base64）整体写入 g 参数
     const g = JSON.stringify(giftConfigs.map(c => ({ c: c.c || '', t: c.t || '', i: c.i || '' })));
     url.searchParams.set('g', g);
