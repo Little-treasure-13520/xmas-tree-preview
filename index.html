@@ -3223,8 +3223,21 @@ window.__bootXmasTree = () => {
     camera.getWorldDirection(lookDir);
     lookDir.y = -lookDir.y;
     mirrorCamera.lookAt(mirrorCamera.position.clone().add(lookDir));
+    // 倒影粒子与主画面保持一致：镜像 pass 渲染到固定 1024 贴图，需按「贴图高度/主画布高度」缩放点精灵像素，
+    // 否则倒影里的粒子会比原树更大更密（数量本身来自同一份几何，始终一致）。
+    const _mainPixelRatio = renderer.getPixelRatio();
+    const _mirrorPixelRatio = _mainPixelRatio * (reflRT.height / Math.max(1, canvas.height));
+    needleMat.uniforms.uPixelRatio.value = _mirrorPixelRatio;
+    trailMat.uniforms.uPixelRatio.value = _mirrorPixelRatio;
+    snowMat.uniforms.uPixelRatio.value = _mirrorPixelRatio;
+    fwMat.uniforms.uPixelRatio.value = _mirrorPixelRatio;
     renderer.setRenderTarget(reflRT);
     renderer.render(scene, mirrorCamera);
+    // 恢复主画面点精灵像素比
+    needleMat.uniforms.uPixelRatio.value = _mainPixelRatio;
+    trailMat.uniforms.uPixelRatio.value = _mainPixelRatio;
+    snowMat.uniforms.uPixelRatio.value = _mainPixelRatio;
+    fwMat.uniforms.uPixelRatio.value = _mainPixelRatio;
 
     // PASS 2: Render final main scene with rippling mirror lake
     lakeMesh.visible = true;
