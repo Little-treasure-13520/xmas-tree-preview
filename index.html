@@ -3279,7 +3279,11 @@ window.__bootXmasTree = () => {
         var tg = null;
         try { if (typeof window.__xmasCometScreen === 'function') tg = window.__xmasCometScreen(); } catch (e2) {}
         if (tg && tg.visible !== false && tg.x === tg.x && tg.y === tg.y) {
-          bridgeTo = { x: tg.x, y: tg.y };
+          // 限制在安全可视范围（竖屏时树底落点可能投影到屏幕外）
+          bridgeTo = {
+            x: Math.max(window.innerWidth * 0.18, Math.min(window.innerWidth * 0.82, tg.x)),
+            y: Math.max(window.innerHeight * 0.20, Math.min(window.innerHeight * 0.82, tg.y)),
+          };
         } else {
           bridgeTo = { x: window.innerWidth / 2, y: window.innerHeight * 0.62 };
         }
