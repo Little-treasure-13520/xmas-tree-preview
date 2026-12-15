@@ -2699,29 +2699,38 @@ window.__bootXmasTree = () => {
   function generatePoster() {
     showToast('正在生成海报…');
     const W = 1080, H = 1920;
-    const prevW = canvas.width, prevH = canvas.height;
+    const prevPR = renderer.getPixelRatio();
+    const prevW = canvas.width / prevPR;   // CSS 像素尺寸（不能用物理像素，否则恢复时会放大变形）
+    const prevH = canvas.height / prevPR;
     const prevAspect = camera.aspect, prevMAspect = mirrorCamera.aspect;
-    camera.aspect = W / H; camera.updateProjectionMatrix();
-    mirrorCamera.aspect = W / H; mirrorCamera.updateProjectionMatrix();
-    renderer.setSize(W, H, false); // 只改绘制缓冲，不改页面样式
-    // 同步渲染一帧（含冰湖倒影）
-    lakeMesh.visible = false;
-    mirrorCamera.position.copy(camera.position);
-    mirrorCamera.position.y = -camera.position.y;
-    const lookDir = new THREE.Vector3();
-    camera.getWorldDirection(lookDir);
-    lookDir.y = -lookDir.y;
-    mirrorCamera.lookAt(mirrorCamera.position.clone().add(lookDir));
-    renderer.setRenderTarget(reflRT);
-    renderer.render(scene, mirrorCamera);
-    lakeMesh.visible = true;
-    renderer.setRenderTarget(null);
-    renderer.render(scene, camera);
-    const sceneURL = canvas.toDataURL('image/png');
-    // 恢复原渲染尺寸
-    camera.aspect = prevAspect; camera.updateProjectionMatrix();
-    mirrorCamera.aspect = prevMAspect; mirrorCamera.updateProjectionMatrix();
-    renderer.setSize(prevW, prevH, false);
+    let sceneURL = '';
+    try {
+      // 临时以 1x 像素比渲染 1080×1920 海报帧，结束后在 finally 里完整恢复
+      renderer.setPixelRatio(1);
+      camera.aspect = W / H; camera.updateProjectionMatrix();
+      mirrorCamera.aspect = W / H; mirrorCamera.updateProjectionMatrix();
+      renderer.setSize(W, H, false); // 只改绘制缓冲，不改页面样式
+      // 同步渲染一帧（含冰湖倒影）
+      lakeMesh.visible = false;
+      mirrorCamera.position.copy(camera.position);
+      mirrorCamera.position.y = -camera.position.y;
+      const lookDir = new THREE.Vector3();
+      camera.getWorldDirection(lookDir);
+      lookDir.y = -lookDir.y;
+      mirrorCamera.lookAt(mirrorCamera.position.clone().add(lookDir));
+      renderer.setRenderTarget(reflRT);
+      renderer.render(scene, mirrorCamera);
+      lakeMesh.visible = true;
+      renderer.setRenderTarget(null);
+      renderer.render(scene, camera);
+      sceneURL = canvas.toDataURL('image/png');
+    } finally {
+      // 恢复原始相机纵横比、渲染器像素比与尺寸，避免主画面被拉长
+      camera.aspect = prevAspect; camera.updateProjectionMatrix();
+      mirrorCamera.aspect = prevMAspect; mirrorCamera.updateProjectionMatrix();
+      renderer.setPixelRatio(prevPR);
+      renderer.setSize(prevW, prevH, false);
+    }
     // 合成 9:16 海报
     const pc = document.createElement('canvas');
     pc.width = W; pc.height = H;
