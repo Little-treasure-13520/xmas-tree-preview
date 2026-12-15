@@ -878,29 +878,7 @@ window.__bootXmasTree = () => {
     `,
   });
   const pineCoreGroup = new THREE.Group();
-  for (let tier = 0; tier < 11; tier++) {
-    const f = tier / 11;
-    const tierH = 2.05 * (1.0 - f * 0.38);
-    const topR = Math.max(0.06, 4.85 * Math.pow(Math.max(0.01, 1.0 - (f + 0.14)), 0.89) * 0.62);
-    const botR = 4.85 * Math.pow(Math.max(0.02, 1.0 - f), 0.89) * 0.82;
-    const coneGeo = new THREE.ConeGeometry(botR, tierH, 28, 1, false);
-    // Subtle scalloped pine-bough skirt edge
-    const pos = coneGeo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const py = pos.getY(i);
-      if (py < 0) {
-        const px = pos.getX(i), pz = pos.getZ(i);
-        const a = Math.atan2(pz, px);
-        const wave = 1.0 + 0.07 * Math.sin(a * 9.0 + tier * 1.4);
-        pos.setX(i, px * wave);
-        pos.setZ(i, pz * wave);
-      }
-    }
-    coneGeo.computeVertexNormals();
-    const cone = new THREE.Mesh(coneGeo, pineCoreMat);
-    cone.position.y = 0.35 + f * 10.6 + tierH * 0.45;
-    pineCoreGroup.add(cone);
-  }
+  // 按用户要求：已删除树内部深色木芯（保留空组，其他渲染逻辑不变）
   treeGroup.add(pineCoreGroup);
 
   // ==================== 4. 220,000 LUSH PINE-NEEDLE + BASE WHIRLPOOL DISC PARTICLES ====================
