@@ -1286,9 +1286,10 @@ window.__bootXmasTree = () => {
     mesh.scale.setScalar(sc);
     mesh.position.set(Math.cos(ang) * r, y, Math.sin(ang) * r);
     mesh.lookAt(Math.cos(ang) * (r + 5), y, Math.sin(ang) * (r + 5));
+    mesh.visible = false; // 跟随粒子绘树动画依次出现
     treeGroup.add(mesh);
     starOrnaments.push({
-      mesh, mat, isHollow, hNorm: f,
+      mesh, mat, isHollow, hNorm: f, baseScale: sc,
       unlit: new THREE.Color(0x6ba0d4), lit: new THREE.Color(0xffffff),
       emissiveBase: isHollow ? null : mat.emissive.clone(),
     });
@@ -1311,10 +1312,12 @@ window.__bootXmasTree = () => {
       roughness: 0.28,
     });
     const m = new THREE.Mesh(baubleGeo, mat);
-    m.scale.setScalar((0.75 + Math.random() * 0.55) * (1.0 - f * 0.30));
+    const bScale = (0.75 + Math.random() * 0.55) * (1.0 - f * 0.30);
+    m.scale.setScalar(bScale);
     m.position.set(Math.cos(ang) * r, y, Math.sin(ang) * r);
+    m.visible = false; // 跟随粒子绘树动画依次出现
     treeGroup.add(m);
-    baubles.push(mat);
+    baubles.push({ mat, mesh: m, hNorm: f, baseScale: bScale });
   }
 
   // ==================== 7. 3D CRYSTAL WIREFRAME GIFT BOXES AROUND BASE ====================
@@ -2030,7 +2033,7 @@ window.__bootXmasTree = () => {
       if (!so.isHollow && so.emissiveBase) so.mat.emissive.copy(so.emissiveBase);
     }
     for (let i = 0; i < baubles.length; i++) {
-      baubles[i].color.copy(th.bauble[i % th.bauble.length]);
+      baubles[i].mat.color.copy(th.bauble[i % th.bauble.length]);
     }
     if (!state.decorFollowTheme) applyDecorColors();
     state.giftUnlit.copy(th.giftUnlit);
@@ -2045,7 +2048,7 @@ window.__bootXmasTree = () => {
     const ballA = new THREE.Color(state.ballColor);
     const ballB = ballA.clone().lerp(new THREE.Color(0xffffff), 0.35);
     for (let i = 0; i < baubles.length; i++) {
-      baubles[i].color.copy(i % 2 === 0 ? ballA : ballB);
+      baubles[i].mat.color.copy(i % 2 === 0 ? ballA : ballB);
     }
     const star = new THREE.Color(state.starColor);
     const starLit = star.clone().lerp(new THREE.Color(0xffffff), 0.45);
@@ -3134,6 +3137,16 @@ window.__bootXmasTree = () => {
       const sLit = Math.min(1.0, Math.max(0.0, (litCutoff - so.hNorm + 0.04) / 0.10));
       so.mat.color.copy(so.unlit).lerp(so.lit, sLit);
       if (!so.isHollow) so.mat.emissiveIntensity = 0.38 + 0.78 * sLit;
+      // 挂件星星：随粒子绘树进度逐个浮现（未点亮前隐藏）
+      so.mesh.visible = sLit > 0.01;
+      if (so.mesh.visible) so.mesh.scale.setScalar(so.baseScale * (0.3 + 0.7 * sLit));
+    }
+    // 挂件圆球：同样跟随绘树进度逐个出现
+    for (let i = 0; i < baubles.length; i++) {
+      const b = baubles[i];
+      const bLit = Math.min(1.0, Math.max(0.0, (litCutoff - b.hNorm + 0.04) / 0.10));
+      b.mesh.visible = bLit > 0.01;
+      if (b.mesh.visible) b.mesh.scale.setScalar(b.baseScale * (0.3 + 0.7 * bLit));
     }
 
     const starFlare = Math.min(1.0, Math.max(0.0, (introT - 4.6) / 0.75));
