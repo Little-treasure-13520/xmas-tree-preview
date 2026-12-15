@@ -580,7 +580,8 @@
     <label class="slider-label">极光强度
       <input type="range" id="aurora-boost" min="0" max="150" value="100" />
     </label>
-    <div class="group-label">入场遮罩 · 入口文字字体</div>
+    <div class="group-label" id="entry-cfg-label">入场遮罩（入口按钮文字 · 字体，仅管理端可改）</div>
+    <input class="text-input" id="entry-btn-text" maxlength="16" value="点击开启圣诞惊喜" placeholder="入口按钮文字" />
     <select id="entry-font-select" class="entry-font-select">
       <option value="serif">宋体雅致（默认）</option>
       <option value="sans">黑体简洁</option>
@@ -1967,6 +1968,7 @@ window.__bootXmasTree = () => {
     treeScale: 1.0, sizeMult: 1.0, auroraBoost: 1.0,
     topper: 'star', gestureOn: false,
     entryFont: 'serif',
+    entryBtnText: '点击开启圣诞惊喜',
     giftUnlit: new THREE.Color(0x9cc2e4), giftLit: new THREE.Color(0xffffff),
   };
 
@@ -1980,11 +1982,17 @@ window.__bootXmasTree = () => {
     mono:  { name: '等宽科技', css: '"Cascadia Code","Consolas","Courier New",monospace' },
   };
   const entryFontSelect = document.getElementById('entry-font-select');
+  const entryBtnTextInput = document.getElementById('entry-btn-text');
   function applyEntryFont() {
     const f = ENTRY_FONTS[state.entryFont] || ENTRY_FONTS.serif;
     document.documentElement.style.setProperty('--entry-font', f.css);
   }
   applyEntryFont();
+  function applyEntryBtnText() {
+    const btn = document.getElementById('intro-enter-btn');
+    if (btn) btn.textContent = state.entryBtnText || '点击开启圣诞惊喜';
+  }
+  applyEntryBtnText();
 
   function applyTheme() {
     let th;
@@ -2116,6 +2124,11 @@ window.__bootXmasTree = () => {
     if (!ENTRY_FONTS[entryFontSelect.value]) return;
     state.entryFont = entryFontSelect.value;
     applyEntryFont();
+    savePrefs();
+  };
+  entryBtnTextInput.oninput = () => {
+    state.entryBtnText = entryBtnTextInput.value;
+    applyEntryBtnText();
     savePrefs();
   };
 
@@ -2395,6 +2408,7 @@ window.__bootXmasTree = () => {
         topper: state.topper, blessTitle: blessTitle.value, blessSub: blessSub.value,
         giftConfigs: giftConfigs.map(c => ({ c: c.c, t: c.t || '', i: c.i || '' })),
         entryFont: state.entryFont,
+        entryBtnText: state.entryBtnText,
       }));
     } catch (e) {}
   }
@@ -2430,6 +2444,11 @@ window.__bootXmasTree = () => {
       state.entryFont = p.entryFont;
       if (entryFontSelect) entryFontSelect.value = p.entryFont;
       applyEntryFont();
+    }
+    if (typeof p.entryBtnText === 'string' && p.entryBtnText) {
+      state.entryBtnText = p.entryBtnText;
+      if (entryBtnTextInput) entryBtnTextInput.value = p.entryBtnText;
+      applyEntryBtnText();
     }
     if (Array.isArray(p.giftConfigs)) {
       for (let i = 0; i < GIFT_COUNT && i < p.giftConfigs.length; i++) {
@@ -2493,6 +2512,35 @@ window.__bootXmasTree = () => {
       applyEntryFont();
       if (entryFontSelect) entryFontSelect.value = ff;
     }
+    // 好友端：还原管理员设置的入口按钮文字
+    const bt = urlParams.get('bt');
+    if (bt !== null) {
+      state.entryBtnText = bt;
+      if (entryBtnTextInput) entryBtnTextInput.value = bt;
+      applyEntryBtnText();
+    }
+    // 好友端：还原管理员调的极光强度 / 粒子大小（好友仍可自行调整，重新分享会带上当前值）
+    const abParam = urlParams.get('ab');
+    const smParam = urlParams.get('sm');
+    if (abParam !== null) {
+      const ab = parseFloat(abParam);
+      if (isFinite(ab)) {
+        state.auroraBoost = Math.max(0, Math.min(1.5, ab));
+        document.getElementById('aurora-boost').value = String(Math.round(state.auroraBoost * 100));
+      }
+    }
+    if (smParam !== null) {
+      const sm = parseFloat(smParam);
+      if (isFinite(sm)) {
+        state.sizeMult = Math.max(0.5, Math.min(2.2, sm));
+        document.getElementById('size-mult').value = String(Math.round(state.sizeMult * 100));
+      }
+    }
+    // 好友端：入口按钮文字与入口字体仅管理端可改 → 隐藏编辑控件
+    const cfgLabel = document.getElementById('entry-cfg-label');
+    if (cfgLabel) cfgLabel.style.display = 'none';
+    if (entryFontSelect) entryFontSelect.style.display = 'none';
+    if (entryBtnTextInput) entryBtnTextInput.style.display = 'none';
   })();
 
   // ---- 分享给好友：拼装 URL 查询参数 + 复制到剪贴板 ----
@@ -2516,8 +2564,12 @@ window.__bootXmasTree = () => {
     url.searchParams.set('ca', state.customA);
     url.searchParams.set('cb', state.customB);
     url.searchParams.set('cm', String(state.customMix));
-    // 入口文字字体随链接携带
+    // 入口文字字体 / 入口按钮文字随链接携带
     url.searchParams.set('ff', state.entryFont);
+    url.searchParams.set('bt', state.entryBtnText || '点击开启圣诞惊喜');
+    // 极光强度 / 粒子大小随链接携带（好友端可继续调整）
+    url.searchParams.set('ab', String(state.auroraBoost));
+    url.searchParams.set('sm', String(state.sizeMult));
     // 礼物盒配置数组（底色 / 文字 / 图片 base64）整体写入 g 参数
     const g = JSON.stringify(giftConfigs.map(c => ({ c: c.c || '', t: c.t || '', i: c.i || '' })));
     url.searchParams.set('g', g);
@@ -3127,6 +3179,18 @@ window.__bootXmasTree = () => {
       }
     } catch (e) {}
     document.documentElement.style.setProperty('--entry-font', ENTRY_FONT_CSS[font]);
+  })();
+  // 首屏入口按钮文字：优先 URL 参数 bt，其次本地偏好
+  (function initEntryBtnText() {
+    try {
+      var u2 = new URLSearchParams(location.search);
+      var bt = u2.get('bt');
+      if (bt === null) {
+        var prefs2 = JSON.parse(localStorage.getItem('xmas-tree-prefs') || 'null');
+        if (prefs2 && prefs2.entryBtnText) bt = prefs2.entryBtnText;
+      }
+      if (bt) enterBtn.textContent = bt;
+    } catch (e) {}
   })();
 
   var booted = false;
