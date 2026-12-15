@@ -472,6 +472,9 @@
   }
   .intro-title, .intro-sub, #intro-enter-btn, .intro-hint { transition: font-family 0.2s ease; }
   .intro-hint { font-family: inherit; }
+  #intro-overlay.fadebg { background: transparent; }
+  #intro-overlay.fadebg .intro-inner { opacity: 0; }
+  .intro-inner { transition: opacity 0.35s ease; }
   /* 入口字体下拉 */
   .entry-font-select {
     width: 100%; padding: 8px 10px; border-radius: 10px;
@@ -1086,6 +1089,18 @@ window.__bootXmasTree = () => {
     ribbonPts.push(new THREE.Vector3(Math.cos(ang) * r, y, Math.sin(ang) * r));
   }
   const ribbonCurve = new THREE.CatmullRomCurve3(ribbonPts);
+  // 暴露光斑落点（螺旋丝带起点 = 开场流星出现位置）的屏幕坐标，供开场遮罩桥接动画使用
+  window.__xmasCometScreen = () => {
+    try {
+      const p = ribbonCurve.getPointAt(0).clone();
+      p.project(camera);
+      return {
+        x: (p.x * 0.5 + 0.5) * window.innerWidth,
+        y: (-p.y * 0.5 + 0.5) * window.innerHeight,
+        visible: p.z < 1,
+      };
+    } catch (e) { return null; }
+  };
   // Ultra-fine luminous silk-light filament core + glowing stardust beads (graceful, NOT a pipe!)
   const ribbonGeo = new THREE.TubeGeometry(ribbonCurve, 340, 0.030, 8, false);
   const ribbonMat = new THREE.ShaderMaterial({
@@ -3081,7 +3096,7 @@ window.__bootXmasTree = () => {
 };
 </script>
 <script>
-// ==================== 开场遮罩控制器：星光汇聚动画 + 跳过 + 延迟启动 3D 主场景 ====================
+// ==================== 开场遮罩控制器：星光汇聚 → 光斑飞向圣诞树 → 接上树体开场流星 ====================
 (function () {
   var INTRO_KEY = 'xmas_intro_seen_v1';
   var overlay = document.getElementById('intro-overlay');
@@ -3122,7 +3137,7 @@ window.__bootXmasTree = () => {
       if (typeof window.__bootXmasTree === 'function') window.__bootXmasTree();
     } catch (e) { console.error(e); }
   }
-  function hideOverlay(immediate) {
+  function hideOverlay() {
     overlay.classList.add('gone');
   }
 
@@ -3152,95 +3167,177 @@ window.__bootXmasTree = () => {
   sizeCanvas(); makeStars();
   window.addEventListener('resize', function () { sizeCanvas(); makeStars(); });
 
-  var mode = 'idle'; // idle | converge | burst
+  // 阶段：idle(待机) → converge(星光汇聚) → bridge(光斑飞向圣诞树) → idle
+  var mode = 'idle';
   var seqT0 = 0;
   var rafOn = false;
-  var seqDone = null;
+  var bridgeFrom = { x: 0, y: 0 };
+  var bridgeTo = { x: 0, y: 0 };
+  var trail = [];
+  var CENTER_X = window.innerWidth / 2, CENTER_Y = window.innerHeight * 0.42;
 
-  function drawFrame(now) {
-    var w = window.innerWidth, h = window.innerHeight;
-    var sc = introCanvas.width / Math.max(1, w);
-    ctx.setTransform(sc, 0, 0, sc, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    var cx = w / 2, cy = h * 0.40;
-    var elapsed = now - seqT0;
-    var p = mode === 'idle' ? 0 : Math.min(1, elapsed / 2000);
+  function drawStars(now, fade) {
     for (var i = 0; i < stars.length; i++) {
       var s = stars[i];
-      var x = s.x, y = s.y, r = s.r;
-      var alpha = 0.35 + 0.65 * Math.abs(Math.sin(now * 0.001 * s.sp + s.tw));
-      if (mode === 'converge') {
-        var e = p * p * (3 - 2 * p);
-        x = s.x + (cx - s.x) * e;
-        y = s.y + (cy - s.y) * e;
-        r = s.r * (1 + e * 1.6);
-        alpha = 0.35 + 0.65 * e;
-      } else if (mode === 'burst') {
-        var pb = Math.min(1, elapsed / 900);
-        var eb = 1 - Math.pow(1 - pb, 3);
-        x = cx + (s.x - cx) * (0.25 + 0.55 * eb);
-        y = cy + (s.y - cy) * (0.25 + 0.55 * eb);
-        r = s.r * (1 - pb * 0.7);
-        alpha = (1 - pb) * 0.9;
-      }
+      var alpha = (0.35 + 0.65 * Math.abs(Math.sin(now * 0.001 * s.sp + s.tw))) * fade;
+      if (alpha <= 0.01) continue;
       ctx.beginPath();
       ctx.fillStyle = 'hsla(' + s.hue + ', 90%, 82%, ' + alpha.toFixed(3) + ')';
-      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
       ctx.fill();
       if (s.r > 1.5 && alpha > 0.5) {
         ctx.strokeStyle = 'hsla(' + s.hue + ', 90%, 88%, ' + (alpha * 0.5).toFixed(3) + ')';
         ctx.lineWidth = 0.8;
         ctx.beginPath();
-        ctx.moveTo(x - r * 4, y); ctx.lineTo(x + r * 4, y);
-        ctx.moveTo(x, y - r * 4); ctx.lineTo(x, y + r * 4);
+        ctx.moveTo(s.x - s.r * 4, s.y); ctx.lineTo(s.x + s.r * 4, s.y);
+        ctx.moveTo(s.x, s.y - s.r * 4); ctx.lineTo(s.x, s.y + s.r * 4);
         ctx.stroke();
       }
     }
-    // 中心光晕
-    if (mode === 'converge' || mode === 'burst') {
-      var glow = mode === 'converge' ? p : 1;
-      var rr = Math.max(20, (mode === 'burst' ? 300 : 260) * glow);
-      var grd = ctx.createRadialGradient(cx, cy, 0, cx, cy, rr);
-      grd.addColorStop(0, 'rgba(255, 246, 220, 0.55)');
-      grd.addColorStop(0.4, 'rgba(255, 200, 130, 0.22)');
-      grd.addColorStop(1, 'rgba(255, 200, 130, 0)');
-      ctx.fillStyle = grd;
-      ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.fill();
+  }
+
+  function drawOrb(x, y, glowRadius, coreRadius) {
+    // 光晕
+    var grd = ctx.createRadialGradient(x, y, 0, x, y, glowRadius);
+    grd.addColorStop(0, 'rgba(255, 250, 232, 0.95)');
+    grd.addColorStop(0.18, 'rgba(255, 226, 170, 0.55)');
+    grd.addColorStop(0.5, 'rgba(255, 190, 120, 0.16)');
+    grd.addColorStop(1, 'rgba(255, 190, 120, 0)');
+    ctx.fillStyle = grd;
+    ctx.beginPath(); ctx.arc(x, y, glowRadius, 0, Math.PI * 2); ctx.fill();
+    // 钻芯
+    ctx.beginPath();
+    ctx.fillStyle = 'rgba(255, 255, 250, 0.98)';
+    ctx.arc(x, y, coreRadius, 0, Math.PI * 2);
+    ctx.fill();
+    // 十字星芒
+    ctx.strokeStyle = 'rgba(255, 240, 200, 0.75)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(x - coreRadius * 5, y); ctx.lineTo(x + coreRadius * 5, y);
+    ctx.moveTo(x, y - coreRadius * 5); ctx.lineTo(x, y + coreRadius * 5);
+    ctx.stroke();
+  }
+
+  function drawTrail() {
+    for (var i = 0; i < trail.length; i++) {
+      var pt = trail[i];
+      var k = (i + 1) / trail.length;
+      var gg = ctx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, 16 * k + 4);
+      gg.addColorStop(0, 'rgba(255, 232, 180, ' + (0.30 * k).toFixed(3) + ')');
+      gg.addColorStop(1, 'rgba(255, 210, 140, 0)');
+      ctx.fillStyle = gg;
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, 16 * k + 4, 0, Math.PI * 2); ctx.fill();
     }
+  }
+
+  function centerOf() {
+    CENTER_X = window.innerWidth / 2;
+    CENTER_Y = window.innerHeight * 0.42;
   }
 
   function frame() {
     var now = performance.now();
-    if (mode === 'converge' && now - seqT0 >= 2000) {
-      mode = 'burst';
-      seqT0 = now;
-    }
-    if (mode === 'burst' && now - seqT0 >= 900) {
-      mode = 'idle';
-      rafOn = false;
-      var cb = seqDone; seqDone = null;
-      if (cb) cb();
+    var w = window.innerWidth, h = window.innerHeight;
+    var sc = introCanvas.width / Math.max(1, w);
+    ctx.setTransform(sc, 0, 0, sc, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    centerOf();
+
+    if (mode === 'idle') {
+      drawStars(now, 1);
+      drawBeat(now);
+      if (rafOn) requestAnimationFrame(frame);
       return;
     }
-    if (mode === 'idle') {
-      drawFrame(now);
-    } else {
-      drawFrame(now);
+
+    if (mode === 'converge') {
+      var p = Math.min(1, (now - seqT0) / 2000);
+      var e = p * p * (3 - 2 * p);
+      // 星尘向中心聚拢
+      for (var i = 0; i < stars.length; i++) {
+        var s = stars[i];
+        var x = s.x + (CENTER_X - s.x) * e;
+        var y = s.y + (CENTER_Y - s.y) * e;
+        var r = s.r * (1 + e * 1.4);
+        var alpha = 0.35 + 0.65 * Math.abs(Math.sin(now * 0.001 * s.sp + s.tw));
+        alpha = alpha * (1 - e * 0.65) + e * 0.25;
+        ctx.beginPath();
+        ctx.fillStyle = 'hsla(' + s.hue + ', 90%, 84%, ' + alpha.toFixed(3) + ')';
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // 中心光斑逐渐成形
+      var orbGlow = 20 + 250 * e;
+      var orbCore = 2 + 16 * Math.pow(e, 2.2);
+      drawOrb(CENTER_X, CENTER_Y, orbGlow, orbCore);
+
+      if (p >= 1) {
+        // 汇聚完成 → 启动 3D 场景（延迟到此刻才加载），并准备桥接到树体流星
+        boot();
+        bridgeFrom = { x: CENTER_X, y: CENTER_Y };
+        var tg = null;
+        try { if (typeof window.__xmasCometScreen === 'function') tg = window.__xmasCometScreen(); } catch (e2) {}
+        if (tg && tg.visible !== false && tg.x === tg.x && tg.y === tg.y) {
+          bridgeTo = { x: tg.x, y: tg.y };
+        } else {
+          bridgeTo = { x: window.innerWidth / 2, y: window.innerHeight * 0.62 };
+        }
+        trail = [];
+        overlay.classList.add('fadebg');
+        mode = 'bridge';
+        seqT0 = now;
+      }
+      if (rafOn) requestAnimationFrame(frame);
+      return;
     }
-    rafOn = true;
-    requestAnimationFrame(frame);
+
+    if (mode === 'bridge') {
+      var bp = Math.min(1, (now - seqT0) / 1150);
+      var be = bp < 0.5 ? 4 * bp * bp * bp : 1 - Math.pow(-2 * bp + 2, 3) / 2; // easeInOutCubic
+      var ox = bridgeFrom.x + (bridgeTo.x - bridgeFrom.x) * be;
+      var oy = bridgeFrom.y + (bridgeTo.y - bridgeFrom.y) * be;
+      trail.push({ x: ox, y: oy });
+      if (trail.length > 22) trail.shift();
+
+      drawStars(now, Math.max(0, 1 - bp) * 0.5);
+      drawTrail();
+      // 光斑：飞行中略微收紧并变亮，抵达时正好接上树体流星
+      var orbGlow2 = 270 * (1 - be * 0.35);
+      var orbCore2 = 18 * (1 - be * 0.25);
+      drawOrb(ox, oy, orbGlow2, orbCore2);
+
+      if (bp >= 1) {
+        mode = 'idle';
+        rafOn = false;
+        hideOverlay();
+        // 让 3D 树体开场流星正好从光斑落点出现（从 0.72s 开始绘树）
+        try { if (typeof window.setIntroTime === 'function') window.setIntroTime(0.72); } catch (e3) {}
+        if (typeof window.__onIntroDone === 'function') { try { window.__onIntroDone(); } catch (e4) {} }
+        return;
+      }
+      if (rafOn) requestAnimationFrame(frame);
+      return;
+    }
+    if (rafOn) requestAnimationFrame(frame);
   }
+
+  // 待机时中心微光点缀（星尘闪烁即可）
+  function drawBeat(now) {
+    centerOf();
+    var g = ctx.createRadialGradient(CENTER_X, CENTER_Y, 0, CENTER_X, CENTER_Y, 140);
+    var a = 0.10 + 0.05 * Math.sin(now * 0.0015);
+    g.addColorStop(0, 'rgba(255, 226, 170, ' + a.toFixed(3) + ')');
+    g.addColorStop(1, 'rgba(255, 200, 140, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(CENTER_X, CENTER_Y, 140, 0, Math.PI * 2); ctx.fill();
+  }
+
   function ensureLoop() {
     if (!rafOn) {
       rafOn = true;
       requestAnimationFrame(frame);
     }
-  }
-
-  function finishSequence() {
-    // 先渐隐遮罩，再启动 3D 场景（延迟 3D 初始化直到动画结束）
-    hideOverlay();
-    setTimeout(function () { boot(); }, 80);
   }
 
   enterBtn.addEventListener('click', function () {
@@ -3249,16 +3346,15 @@ window.__bootXmasTree = () => {
     enterBtn.disabled = true;
     mode = 'converge';
     seqT0 = performance.now();
-    seqDone = finishSequence;
     ensureLoop();
   });
 
-  // 供设置抽屉「预览开场遮罩」调用（不重启主场景）
+  // 供设置抽屉「预览开场遮罩」调用（不重启主场景；结束后自动播放树体绘树动画）
   window.__replayIntro = function () {
     if (mode !== 'idle') return;
     enterBtn.disabled = false;
     overlay.classList.remove('gone');
-    seqDone = function () { hideOverlay(); };
+    overlay.classList.remove('fadebg');
     ensureLoop();
   };
 
@@ -3266,10 +3362,10 @@ window.__bootXmasTree = () => {
   var seen = false;
   try { seen = localStorage.getItem(INTRO_KEY) === '1'; } catch (e) {}
   if (seen) {
-    hideOverlay(true);
+    hideOverlay();
     boot();
   } else {
-    ensureLoop(); // 待机星尘闪烁
+    ensureLoop();
   }
 })();
 </script>
