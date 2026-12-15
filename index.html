@@ -570,6 +570,12 @@
       <button class="topper-btn" data-topper="photo">🖼️ 照片</button>
       <button class="topper-btn" id="btn-upload-photo">📁 上传照片</button>
     </div>
+    <div class="group-label">树体装饰颜色（圆球 / 星星，独立于主题）</div>
+    <label class="switch"><input type="checkbox" id="tgl-decor-follow" checked /> 跟随主题配色</label>
+    <div class="custom-row">
+      <label>圆球颜色 <input type="color" id="decor-ball-color" value="#e8d5b0" /></label>
+      <label>星星颜色 <input type="color" id="decor-star-color" value="#9adcff" /></label>
+    </div>
     <div class="group-label">尺寸与氛围</div>
     <label class="slider-label">树体大小
       <input type="range" id="tree-scale" min="55" max="160" value="100" />
@@ -1303,7 +1309,11 @@ window.__bootXmasTree = () => {
     mesh.position.set(Math.cos(ang) * r, y, Math.sin(ang) * r);
     mesh.lookAt(Math.cos(ang) * (r + 5), y, Math.sin(ang) * (r + 5));
     treeGroup.add(mesh);
-    starOrnaments.push({ mesh, mat, isHollow, hNorm: f, unlit: new THREE.Color(0x6ba0d4), lit: new THREE.Color(0xffffff) });
+    starOrnaments.push({
+      mesh, mat, isHollow, hNorm: f,
+      unlit: new THREE.Color(0x6ba0d4), lit: new THREE.Color(0xffffff),
+      emissiveBase: isHollow ? null : mat.emissive.clone(),
+    });
   }
 
   // Pearl silver & champagne baubles
@@ -1969,6 +1979,7 @@ window.__bootXmasTree = () => {
     topper: 'star', gestureOn: false,
     entryFont: 'serif',
     entryBtnText: '点击开启圣诞惊喜',
+    decorFollowTheme: true, ballColor: '#e8d5b0', starColor: '#9adcff',
     giftUnlit: new THREE.Color(0x9cc2e4), giftLit: new THREE.Color(0xffffff),
   };
 
@@ -2038,15 +2049,34 @@ window.__bootXmasTree = () => {
     for (const so of starOrnaments) {
       so.unlit.copy(th.starUnlit);
       so.lit.copy(th.starLit);
+      if (!so.isHollow && so.emissiveBase) so.mat.emissive.copy(so.emissiveBase);
     }
     for (let i = 0; i < baubles.length; i++) {
       baubles[i].color.copy(th.bauble[i % th.bauble.length]);
     }
+    if (!state.decorFollowTheme) applyDecorColors();
     state.giftUnlit.copy(th.giftUnlit);
     state.giftLit.copy(th.giftLit);
     apexStar.material.color.copy(th.apex);
     apexStar.material.emissive.copy(th.apexEmi);
     document.documentElement.style.setProperty('--accent', th.accent);
+  }
+  // 树体装饰（圆球 / 星星）独立配色：与主题分开，可单独自定义
+  function applyDecorColors() {
+    if (state.decorFollowTheme) return;
+    const ballA = new THREE.Color(state.ballColor);
+    const ballB = ballA.clone().lerp(new THREE.Color(0xffffff), 0.35);
+    for (let i = 0; i < baubles.length; i++) {
+      baubles[i].color.copy(i % 2 === 0 ? ballA : ballB);
+    }
+    const star = new THREE.Color(state.starColor);
+    const starLit = star.clone().lerp(new THREE.Color(0xffffff), 0.45);
+    const starUnlit = star.clone().multiplyScalar(0.5).lerp(new THREE.Color(0x0a1428), 0.25);
+    for (const so of starOrnaments) {
+      so.unlit.copy(starUnlit);
+      so.lit.copy(starLit);
+      if (!so.isHollow && so.mat.emissive) so.mat.emissive.copy(star);
+    }
   }
   applyTheme();
 
@@ -2129,6 +2159,27 @@ window.__bootXmasTree = () => {
   entryBtnTextInput.oninput = () => {
     state.entryBtnText = entryBtnTextInput.value;
     applyEntryBtnText();
+    savePrefs();
+  };
+
+  // ---- 树体装饰颜色（圆球 / 星星）独立设置 ----
+  document.getElementById('tgl-decor-follow').onchange = e => {
+    state.decorFollowTheme = e.target.checked;
+    applyTheme();
+    savePrefs();
+  };
+  document.getElementById('decor-ball-color').oninput = e => {
+    state.ballColor = e.target.value;
+    state.decorFollowTheme = false;
+    document.getElementById('tgl-decor-follow').checked = false;
+    applyDecorColors();
+    savePrefs();
+  };
+  document.getElementById('decor-star-color').oninput = e => {
+    state.starColor = e.target.value;
+    state.decorFollowTheme = false;
+    document.getElementById('tgl-decor-follow').checked = false;
+    applyDecorColors();
     savePrefs();
   };
 
@@ -2409,6 +2460,9 @@ window.__bootXmasTree = () => {
         giftConfigs: giftConfigs.map(c => ({ c: c.c, t: c.t || '', i: c.i || '' })),
         entryFont: state.entryFont,
         entryBtnText: state.entryBtnText,
+        decorFollowTheme: state.decorFollowTheme,
+        ballColor: state.ballColor,
+        starColor: state.starColor,
       }));
     } catch (e) {}
   }
@@ -2449,6 +2503,17 @@ window.__bootXmasTree = () => {
       state.entryBtnText = p.entryBtnText;
       if (entryBtnTextInput) entryBtnTextInput.value = p.entryBtnText;
       applyEntryBtnText();
+    }
+    if (typeof p.decorFollowTheme === 'boolean') state.decorFollowTheme = p.decorFollowTheme;
+    if (typeof p.ballColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(p.ballColor)) state.ballColor = p.ballColor;
+    if (typeof p.starColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(p.starColor)) state.starColor = p.starColor;
+    {
+      const dfEl = document.getElementById('tgl-decor-follow');
+      if (dfEl) dfEl.checked = state.decorFollowTheme;
+      const dbEl = document.getElementById('decor-ball-color');
+      if (dbEl) dbEl.value = state.ballColor;
+      const dsEl = document.getElementById('decor-star-color');
+      if (dsEl) dsEl.value = state.starColor;
     }
     if (Array.isArray(p.giftConfigs)) {
       for (let i = 0; i < GIFT_COUNT && i < p.giftConfigs.length; i++) {
@@ -2536,6 +2601,19 @@ window.__bootXmasTree = () => {
         document.getElementById('size-mult').value = String(Math.round(state.sizeMult * 100));
       }
     }
+    // 好友端：还原树体装饰颜色（圆球 / 星星，可继续自行修改并再分享）
+    const dfParam = urlParams.get('df');
+    const dbParam = urlParams.get('db');
+    const dsParam = urlParams.get('ds');
+    if (dfParam !== null) state.decorFollowTheme = dfParam === '1';
+    if (hexOk(dbParam)) state.ballColor = dbParam;
+    if (hexOk(dsParam)) state.starColor = dsParam;
+    if (dfParam !== null || hexOk(dbParam) || hexOk(dsParam)) {
+      document.getElementById('tgl-decor-follow').checked = state.decorFollowTheme;
+      document.getElementById('decor-ball-color').value = state.ballColor;
+      document.getElementById('decor-star-color').value = state.starColor;
+      applyTheme();
+    }
     // 好友端：入口按钮文字与入口字体仅管理端可改 → 隐藏编辑控件
     const cfgLabel = document.getElementById('entry-cfg-label');
     if (cfgLabel) cfgLabel.style.display = 'none';
@@ -2570,6 +2648,10 @@ window.__bootXmasTree = () => {
     // 极光强度 / 粒子大小随链接携带（好友端可继续调整）
     url.searchParams.set('ab', String(state.auroraBoost));
     url.searchParams.set('sm', String(state.sizeMult));
+    // 树体装饰（圆球 / 星星）颜色随链接携带
+    url.searchParams.set('df', state.decorFollowTheme ? '1' : '0');
+    url.searchParams.set('db', state.ballColor);
+    url.searchParams.set('ds', state.starColor);
     // 礼物盒配置数组（底色 / 文字 / 图片 base64）整体写入 g 参数
     const g = JSON.stringify(giftConfigs.map(c => ({ c: c.c || '', t: c.t || '', i: c.i || '' })));
     url.searchParams.set('g', g);
